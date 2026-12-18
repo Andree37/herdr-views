@@ -16,6 +16,9 @@ mkdir -p "$STATE"
 # handed the old pid to some other process.
 pid="$(cat "$PIDFILE" 2>/dev/null || true)"
 if [ -n "$pid" ] && ps -o command= -p "$pid" 2>/dev/null | grep -q "hv _annotate_loop"; then
+    # The loop outlived a server swap (live handoff): the new server has no
+    # view yet, so give it one now.
+    "$HV" _view >/dev/null 2>&1 || true
     exit 0
 fi
 

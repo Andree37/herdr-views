@@ -793,8 +793,16 @@ def annotate_loop():
     except (RuntimeError, OSError, ValueError) as e:
         sys.stderr.write("view: {}\n".format(e))
     last_prs = 0.0
+    server = socket_identity(path)
     while True:
         steps = [("status", annotate_status)]
+        # A live handoff (herdr server live-handoff) or a restart brings a new
+        # server that has no view: it lasts only as long as the server that got
+        # it. A new server shows up as a new socket file.
+        now = socket_identity(path)
+        if now and now != server:
+            server = now
+            steps.append(("view", set_agent_view))
         if time.time() - last_prs > PR_EVERY:
             steps.append(("prs", annotate_prs))
             last_prs = time.time()
@@ -814,6 +822,15 @@ def annotate_loop():
 HISTORY = os.path.join(CACHE, "focus.json")
 HISTORY_MAX = 100
 JUMP_TTL = 3.0  # seconds a back/forward jump waits for herdr to confirm it
+
+
+def socket_identity(path):
+    """The socket file's identity; it changes when another server binds it."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return (st.st_dev, st.st_ino, st.st_mtime_ns)
 
 
 def socket_path():
@@ -959,6 +976,9 @@ def main():
         annotate_prs()
         set_agent_view()
         print("annotated")
+    elif cmd == "_view":
+        set_agent_view()
+        print("view set")
     elif cmd == "_annotate_loop":
         annotate_loop()
     elif cmd == "tree":
