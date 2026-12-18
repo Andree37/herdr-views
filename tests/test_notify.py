@@ -26,6 +26,7 @@ class NotifyTest(unittest.TestCase):
         self.is_away = True
         hv.notify = lambda p: self.sent.append(p["pane_id"])
         hv.away = lambda: self.is_away
+        hv.spawn = lambda fn, *args: fn(*args)
 
     def test_once_after_the_wait_and_again_on_the_next_wait(self):
         hv.notify_waiting([pane("p1", "blocked")], now=0)

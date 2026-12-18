@@ -791,6 +791,10 @@ def set_agent_view():
 WAITING = {}
 
 
+def spawn(fn, *args):
+    threading.Thread(target=fn, args=args, daemon=True).start()
+
+
 def front_app():
     """The bundle id of the app in front (macOS), "" when unknown."""
     try:
@@ -815,12 +819,58 @@ def idle_seconds():
     return int(m.group(1)) // 1000000000 if m else 0
 
 
+TERMINALS = {"at": 0.0, "ids": set()}
+
+
+def terminal_apps():
+    """The bundle ids of the apps showing herdr now: each attached herdr client's
+    app, found up its parent processes (HV_TERMINAL_BUNDLE sets one instead).
+    Looked up once a minute."""
+    if os.environ.get("HV_TERMINAL_BUNDLE"):
+        return {os.environ["HV_TERMINAL_BUNDLE"]}
+    if time.time() - TERMINALS["at"] < 60 and TERMINALS["ids"]:
+        return TERMINALS["ids"]
+    ids = set()
+    try:
+        out = subprocess.run(["ps", "-ax", "-o", "pid=,ppid=,command="], stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL, universal_newlines=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        out = ""
+    procs = {}
+    for line in out.splitlines():
+        parts = line.split(None, 2)
+        if len(parts) == 3 and parts[0].isdigit() and parts[1].isdigit():
+            procs[int(parts[0])] = (int(parts[1]), parts[2])
+    for pid, (ppid, cmd) in procs.items():
+        argv = cmd.split()
+        if not argv or os.path.basename(argv[0]) != "herdr" or (len(argv) > 1 and argv[1] in ("server", "plugin")):
+            continue
+        seen = 0
+        while ppid in procs and seen < 50:  # up to the app that hosts this client
+            ppid, parent = procs[ppid]
+            seen += 1
+            m = re.match(r"(.+?\.app)/Contents/MacOS/", parent)
+            if m:
+                try:
+                    bid = subprocess.run(["defaults", "read", m.group(1) + "/Contents/Info", "CFBundleIdentifier"],
+                                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                         universal_newlines=True, timeout=5).stdout.strip()
+                except (OSError, subprocess.SubprocessError):
+                    bid = ""
+                if bid:
+                    ids.add(bid)
+                break
+    if not ids and os.environ.get("__CFBundleIdentifier"):
+        ids.add(os.environ["__CFBundleIdentifier"])
+    TERMINALS["at"], TERMINALS["ids"] = time.time(), ids
+    return ids
+
+
 def away():
-    """You are away when the terminal herdr runs in is not in front, or nothing
-    was touched for NOTIFY_AFTER seconds."""
-    term = os.environ.get("__CFBundleIdentifier") or ""
-    front = front_app()
-    return bool(front and term and front != term) or idle_seconds() >= NOTIFY_AFTER
+    """You are away when no app showing herdr is in front, or nothing was
+    touched for NOTIFY_AFTER seconds."""
+    front, terms = front_app(), terminal_apps()
+    return bool(front and terms and front not in terms) or idle_seconds() >= NOTIFY_AFTER
 
 
 def notify(pane):
@@ -843,8 +893,9 @@ def notify(pane):
         focus = "{} agent focus {}".format(shlex.quote(shutil.which("herdr") or "herdr"), shlex.quote(pane["pane_id"]))
         args = [tn, "-title", title, "-subtitle", subtitle, "-message", body, "-group", "hv-" + pane["pane_id"],
                 "-sound", "default", "-execute", focus]
-        if os.environ.get("__CFBundleIdentifier"):
-            args += ["-activate", os.environ["__CFBundleIdentifier"]]
+        terms = sorted(terminal_apps())
+        if terms:
+            args += ["-activate", terms[0]]
         if run_quiet(args) == 0:
             return
         # not allowed to notify (System Settings > Notifications): a plain one
@@ -882,7 +933,9 @@ def notify_waiting(panes=None, now=None):
         if is_away is None:
             is_away = away()
         if is_away:
-            notify(p)
+            # its own thread: ct, terminal-notifier and osascript may each take
+            # seconds, and the sidebar refresh must not wait for them
+            spawn(notify, p)
             w[1] = True
 
 
