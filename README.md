@@ -25,3 +25,16 @@ herdr plugin install Andree37/herdr-views
 Bind the actions (`local.herdr-views.open-agents`, `open-tree`, `open-prs`, `open-refs`, `back`, `forward`,
 `needs-you`) in
 `~/.config/herdr/config.toml` with `type = "plugin_action"`. Needs `fzf`, `jq` and `gh`.
+
+## Notifications
+
+The background loop also sends a desktop notification when an agent has waited on you (blocked) for a
+minute while you are away: another app is in front of your terminal, or nothing was touched for that
+long. One per wait; it says which space and tab, and the question when
+[code-tree](https://github.com/Andree37/code-tree) knows it. With
+[terminal-notifier](https://github.com/julienXX/terminal-notifier) (`brew install terminal-notifier`,
+then allow it in System Settings → Notifications) clicking it brings the terminal forward on that agent;
+without it, a plain macOS notification. `HV_NOTIFY_AFTER` sets the wait in seconds (`0` turns it off).
+
+Tests: `python3 -m unittest discover -s tests`.
+
