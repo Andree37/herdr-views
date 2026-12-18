@@ -788,12 +788,14 @@ def annotate_loop():
     """
     path = socket_path()
     threading.Thread(target=focus_loop, daemon=True).start()
+    # The identity first: a server swap right after the first view is set is
+    # then seen as a change, and the new server gets the view too.
+    server = socket_identity(path)
     try:
         set_agent_view()
     except (RuntimeError, OSError, ValueError) as e:
         sys.stderr.write("view: {}\n".format(e))
     last_prs = 0.0
-    server = socket_identity(path)
     while True:
         steps = [("status", annotate_status)]
         # A live handoff (herdr server live-handoff) or a restart brings a new
